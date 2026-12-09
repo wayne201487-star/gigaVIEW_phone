@@ -322,6 +322,37 @@
         </aside>
     </main>
 
+    <!-- 高解析度圖片匯出預覽彈窗 (解決手機瀏覽器無法直接下載或存入相簿的問題) -->
+    <div id="export-modal" class="fixed inset-0 bg-black/85 backdrop-blur-sm z-50 hidden flex-col items-center justify-center p-4">
+        <div class="bg-[#16181d] border border-[#2d323e] rounded-2xl max-w-md w-full p-4 flex flex-col items-center space-y-3 shadow-2xl">
+            <div class="w-full flex items-center justify-between">
+                <span class="text-sm font-bold text-white">圖片已生成 (<span id="export-res-text" class="text-sky-400 font-mono"></span>)</span>
+                <button id="btn-close-export" class="p-1.5 rounded-lg bg-[#222630] text-slate-300 active:bg-slate-700">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M6 18L18 6M6 6l12 12"></path></svg>
+                </button>
+            </div>
+            
+            <div class="w-full max-h-[52vh] overflow-hidden rounded-xl checkerboard border border-[#2c313c] flex items-center justify-center bg-black/40 p-1">
+                <img id="export-preview-img" class="max-h-[49vh] w-auto object-contain rounded-lg shadow-lg select-auto" alt="匯出預覽圖" />
+            </div>
+
+            <p class="text-xs text-amber-300 font-medium text-center bg-amber-950/60 border border-amber-500/30 rounded-lg py-2 px-3 w-full">
+                📱 手機儲存方式：直接<strong>長按上方圖片</strong>，選擇「儲存影像 / 加入相片」即可存入相簿
+            </p>
+
+            <div class="grid grid-cols-2 gap-2 w-full pt-0.5">
+                <button id="btn-native-share" class="py-2.5 px-3 bg-emerald-600 active:bg-emerald-500 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M8.684 13.342C8.886 12.938 9 12.482 9 12c0-.482-.114-.938-.316-1.342m0 2.684a3 3 0 110-2.684m0 2.684l6.632 3.316m-6.632-6l6.632-3.316m0 0a3 3 0 105.367-2.684 3 3 0 00-5.367 2.684zm0 9.316a3 3 0 105.368 2.684 3 3 0 00-5.368-2.684z"></path></svg>
+                    <span>系統分享 / 存圖</span>
+                </button>
+                <a id="btn-direct-download" class="py-2.5 px-3 bg-sky-600 active:bg-sky-500 text-white text-xs font-bold rounded-xl flex items-center justify-center gap-1.5 shadow text-center cursor-pointer">
+                    <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M4 16v1a3 3 0 003 3h10a3 3 0 003-3v-1m-4-4l-4 4m0 0l-4-4m4 4V4"></path></svg>
+                    <span>下載 PNG 檔案</span>
+                </a>
+            </div>
+        </div>
+    </div>
+
     <!-- 訊息提示 Toast -->
     <div id="toast-msg" class="fixed top-14 left-1/2 -translate-x-1/2 bg-slate-800/95 backdrop-blur text-white px-4 py-2 rounded-full shadow-2xl border border-slate-600 text-xs font-medium opacity-0 pointer-events-none transition-opacity duration-300 z-50 whitespace-nowrap">
         提示訊息
@@ -331,10 +362,6 @@
 /**
  * ============================================================================
  * 2D 多圖層動態氛圍打光工作坊 - 手機/桌面雙用高相容引擎
- * 針對行動裝置 GPU (iOS Safari / Android Chrome) 進行的關鍵優化：
- * 1. 使用 textureLod(..., 0.0) 避免非均勻流程控制導致的行動端 Shader 編譯錯誤
- * 2. 使用純 JS 雙向盒狀模糊替代不支援的 ctx.filter，確保 iOS 正常生成法線
- * 3. 即時預覽與高解析度匯出分離，防止手機瀏覽器記憶體不足閃退
  * ============================================================================
  */
 
@@ -589,7 +616,6 @@ function boxBlurAlpha(alphaArray, w, h, radius) {
 }
 
 function generateNormalMapFromImage(imgSource) {
-    // 行動裝置記憶體保護：法線貼圖計算上限 512px，兼顧速度與平滑邊緣
     const maxDim = 512;
     let w = imgSource.width || imgSource.videoWidth || 256;
     let h = imgSource.height || imgSource.videoHeight || 256;
@@ -613,7 +639,6 @@ function generateNormalMapFromImage(imgSource) {
         rawAlpha[i] = data[i * 4 + 3] / 255;
     }
 
-    // 兩次快速盒狀模糊產生平滑的邊緣高度坡度 (完全不依賴瀏覽器 ctx.filter)
     const smoothAlpha1 = boxBlurAlpha(rawAlpha, w, h, 4);
     const smoothAlpha = boxBlurAlpha(smoothAlpha1, w, h, 4);
 
@@ -682,7 +707,7 @@ function generateNormalMapFromImage(imgSource) {
 
 /**
  * ============================================================================
- * 預設示範圖形生成器 (輕量高畫質 640x960，手機秒開不卡頓)
+ * 預設示範圖形生成器
  * ============================================================================
  */
 function createGiantPosterDemoCanvas(layerId) {
@@ -847,7 +872,7 @@ function createGiantPosterDemoCanvas(layerId) {
 
 /**
  * ============================================================================
- * WebGL2 渲染引擎 (針對手機 GPU 優化：textureLod + Uniform 位置快取)
+ * WebGL2 渲染引擎
  * ============================================================================
  */
 const glCanvas = document.getElementById('gl-canvas');
@@ -1037,7 +1062,6 @@ vec4 computeLayerColor(int idx, vec4 baseColor, vec4 normSample, vec2 uv) {
     return vec4(finalRGB, alpha);
 }
 
-// 關鍵修正：使用 textureLod(..., 0.0) 確保所有手機顯示卡在動態迴圈中皆能正常編譯與取樣
 vec4 getLayerColor(int idx, vec2 uv) {
     if (idx == 0) return textureLod(u_tex[0], uv, 0.0);
     if (idx == 1) return textureLod(u_tex[1], uv, 0.0);
@@ -1139,7 +1163,6 @@ function initWebGL() {
     gl.enableVertexAttribArray(posLoc);
     gl.vertexAttribPointer(posLoc, 2, gl.FLOAT, false, 0, 0);
 
-    // 預先快取所有 Uniform 位置，大幅減少手機 CPU 負擔
     const names = [
         'u_tex', 'u_norm', 'u_activeLayers', 'u_mistLayerIndex',
         'u_layerParams', 'u_layerTransform', 'u_canvasAspect',
@@ -1176,7 +1199,6 @@ function applyImageToLayer(layerIndex, imgSource, isCustom = false) {
     if (layer.texture && layer.texture !== emptyWebGLTexture) gl.deleteTexture(layer.texture);
     if (layer.normalTexture && layer.normalTexture !== emptyWebGLTexture) gl.deleteTexture(layer.normalTexture);
     
-    // 行動端貼圖尺寸安全限制 (超過 1536px 自動等比縮小以防手機 GPU 記憶體溢位)
     let uploadSource = imgSource;
     const maxTexSize = 1536;
     const origW = imgSource.width || imgSource.videoWidth || 256;
@@ -1275,7 +1297,6 @@ function renderLayersUI() {
                     <button class="move-layer-btn p-1.5 bg-[#13151a] rounded-lg text-slate-300 disabled:opacity-30" data-idx="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} onclick="event.stopPropagation()">
                         <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
                     </button>
-                    <!-- 使用 accept="image/*" 確保 iOS 與 Android 相簿能正常選取去背 PNG -->
                     <label class="px-2.5 py-1.5 bg-sky-600/25 active:bg-sky-600/50 border border-sky-500/40 rounded-lg text-[11px] font-bold text-sky-300 cursor-pointer" onclick="event.stopPropagation()">
                         <span>${layer.hasCustomImage ? '更換' : '匯入'}</span>
                         <input type="file" accept="image/*" class="hidden layer-file-input" data-idx="${idx}">
@@ -1339,7 +1360,6 @@ function renderLayersUI() {
         container.appendChild(card);
     });
 
-    // 綁定事件
     document.querySelectorAll('.layer-name-input').forEach(input => {
         input.addEventListener('change', (e) => {
             const idx = parseInt(input.dataset.idx);
@@ -1470,14 +1490,14 @@ function handleImageUpload(layerIndex, file) {
     reader.readAsDataURL(file);
 }
 
-// 渲染「三盞燈」分頁 (手機版採用上方三選一膠囊切換，不需長距離捲動)
+// 渲染「三盞燈」分頁
 function renderLightsUI() {
     const pillsContainer = document.getElementById('light-selector-pills');
     const editorContainer = document.getElementById('active-light-editor');
     pillsContainer.innerHTML = '';
     editorContainer.innerHTML = '';
 
-    AppState.lights.forEach((lt, idx) => {
+    AppState.lights.forEach((lt) => {
         const isSelected = lt.id === AppState.selectedLightId;
         const pill = document.createElement('button');
         pill.className = `py-2 px-2 rounded-xl border text-xs font-bold flex items-center justify-center space-x-1.5 transition ${
@@ -1600,7 +1620,6 @@ function renderLightsUI() {
     updateGizmos();
 }
 
-// 更新畫布觸控光源控制點 (加大觸控熱區至 34px)
 function updateGizmos() {
     const overlay = document.getElementById('gizmo-overlay');
     overlay.innerHTML = '';
@@ -1633,7 +1652,6 @@ function updateGizmos() {
     });
 }
 
-// 舞台觸控與滑鼠移動事件 (防止手機頁面跟著捲動)
 const stageContainer = document.getElementById('stage-container');
 const gizmoOverlay = document.getElementById('gizmo-overlay');
 
@@ -1683,7 +1701,6 @@ stageContainer.addEventListener('touchmove', (e) => {
 window.addEventListener('mouseup', () => { AppState.draggingLightId = null; });
 window.addEventListener('touchend', () => { AppState.draggingLightId = null; });
 
-// 畫布尺寸與手機預覽解析度最佳化
 function updateCanvasDimensions(w, h) {
     w = Math.max(128, Math.min(4096, Math.round(w)));
     h = Math.max(128, Math.min(4096, Math.round(h)));
@@ -1691,7 +1708,6 @@ function updateCanvasDimensions(w, h) {
     AppState.canvasWidth = w;
     AppState.canvasHeight = h;
 
-    // 預覽時限制最大邊為 960px，確保手機順暢運行不閃退；匯出時會暫時切換為完整 w × h
     const previewScale = Math.min(1.0, 960 / Math.max(w, h));
     glCanvas.width = Math.round(w * previewScale);
     glCanvas.height = Math.round(h * previewScale);
@@ -1728,7 +1744,6 @@ document.querySelectorAll('.preset-size-btn').forEach(btn => {
     });
 });
 
-// 環境光與雲霧控制項綁定
 document.getElementById('ambient-color').addEventListener('input', (e) => { AppState.ambientColor = e.target.value; });
 document.getElementById('ambient-intensity').addEventListener('input', (e) => {
     AppState.ambientIntensity = parseFloat(e.target.value);
@@ -1780,29 +1795,82 @@ document.getElementById('btn-reset-demo').addEventListener('click', () => {
     showToast('已載入巨物景深示範場景');
 });
 
-// 高畫質 PNG 匯出 (暫時切換為完整目標解析度渲染後再切回預覽解析度)
+/**
+ * ============================================================================
+ * 手機與桌面通用高解析度 PNG 匯出 (Blob + 預覽圖長按儲存 + 系統原生分享)
+ * ============================================================================
+ */
+let currentExportBlob = null;
+let currentExportUrl = null;
+let currentExportFilename = '';
+
 document.getElementById('btn-export').addEventListener('click', () => {
-    showToast('正在生成高解析度 PNG...');
-    setTimeout(() => {
-        const prevW = glCanvas.width;
-        const prevH = glCanvas.height;
+    const prevW = glCanvas.width;
+    const prevH = glCanvas.height;
 
-        glCanvas.width = AppState.canvasWidth;
-        glCanvas.height = AppState.canvasHeight;
-        renderFrame();
+    const maxViewport = gl.getParameter(gl.MAX_VIEWPORT_DIMS);
+    const maxW = maxViewport ? maxViewport[0] : 4096;
+    const maxH = maxViewport ? maxViewport[1] : 4096;
+    const targetW = Math.min(AppState.canvasWidth, maxW);
+    const targetH = Math.min(AppState.canvasHeight, maxH);
 
-        const dataUrl = glCanvas.toDataURL('image/png');
+    glCanvas.width = targetW;
+    glCanvas.height = targetH;
+    renderFrame();
+    gl.finish();
 
+    glCanvas.toBlob((blob) => {
         glCanvas.width = prevW;
         glCanvas.height = prevH;
         renderFrame();
 
-        const link = document.createElement('a');
-        link.download = `LightingPoster_${AppState.canvasWidth}x${AppState.canvasHeight}_${Date.now()}.png`;
-        link.href = dataUrl;
-        link.click();
-        showToast(`匯出完成 (${AppState.canvasWidth}×${AppState.canvasHeight})`);
-    }, 50);
+        if (!blob) {
+            showToast('圖片生成失敗，請嘗試調低解析度');
+            return;
+        }
+
+        if (currentExportUrl) URL.revokeObjectURL(currentExportUrl);
+        currentExportBlob = blob;
+        currentExportUrl = URL.createObjectURL(blob);
+        currentExportFilename = `LightingPoster_${targetW}x${targetH}_${Date.now()}.png`;
+
+        const previewImg = document.getElementById('export-preview-img');
+        previewImg.src = currentExportUrl;
+        document.getElementById('export-res-text').textContent = `${targetW}×${targetH}`;
+
+        const dlLink = document.getElementById('btn-direct-download');
+        dlLink.href = currentExportUrl;
+        dlLink.download = currentExportFilename;
+
+        const modal = document.getElementById('export-modal');
+        modal.classList.remove('hidden');
+        modal.classList.add('flex');
+    }, 'image/png');
+});
+
+document.getElementById('btn-close-export').addEventListener('click', () => {
+    const modal = document.getElementById('export-modal');
+    modal.classList.add('hidden');
+    modal.classList.remove('flex');
+});
+
+document.getElementById('btn-native-share').addEventListener('click', async () => {
+    if (!currentExportBlob) return;
+    const file = new File([currentExportBlob], currentExportFilename, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) {
+        try {
+            await navigator.share({
+                files: [file],
+                title: '2D 動態氛圍打光作品'
+            });
+        } catch (err) {
+            if (err.name !== 'AbortError') {
+                showToast('請直接長按上方圖片儲存至相簿');
+            }
+        }
+    } else {
+        showToast('此瀏覽器不支援系統分享，請長按上方圖片儲存');
+    }
 });
 
 /**
